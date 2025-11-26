@@ -1,8 +1,9 @@
+
 const express = require('express');
 const WritingTest = require('../models/WritingTest');
 const WritingSubmission = require('../models/WritingSubmission');
+const { generateWritingFeedback } = require('../services/feedbackService');
 const router = express.Router();
-
 // GET /api/writing - Get writing test
 router.get('/', async (req, res) => {
   try {
@@ -50,16 +51,60 @@ router.post('/submit', async (req, res) => {
       });
     }
 
+    // Generate feedback for both tasks using Gemini API
+    let task1Feedback = null;
+    let task2Feedback = null;
+    
+    try {
+      if (task1Response && task1Response.trim().length > 0) {
+        task1Feedback = await generateWritingFeedback(task1Response, 'task1');
+      }
+      if (task2Response && task2Response.trim().length > 0) {
+        task2Feedback = await generateWritingFeedback(task2Response, 'task2');
+      }
+    } catch (feedbackErr) {
+      console.error('Error generating writing feedback:', feedbackErr);
+    }
+
+    // Store feedback with submission
+    submission.task1Feedback = task1Feedback;
+    submission.task2Feedback = task2Feedback;
+
     await submission.save();
 
     res.json({
       success: true,
       message: 'Writing test submitted successfully!',
       submissionId: submission._id,
+      feedback: {
+        task1: task1Feedback,
+        task2: task2Feedback
+      }
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// POST /api/writing/evaluate - Get feedback for writing text
+router.post('/evaluate', async (req, res) => {
+  try {
+    const { text, taskType } = req.body;
+
+    if (!text || !taskType) {
+      return res.status(400).json({ message: 'Text and taskType are required' });
+    }
+
+    const feedback = await generateWritingFeedback(text, taskType);
+
+    res.json({
+      success: true,
+      feedback
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Error evaluating writing' });
   }
 });
 

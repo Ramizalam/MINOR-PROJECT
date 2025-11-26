@@ -138,9 +138,10 @@ const SpeakingModule: React.FC<SpeakingModuleProps> = ({ onComplete }) => {
           questionIndex: currentQuestion
         })
       });
-      
-      const evaluation = await evalRes.json();
-      
+      const json = await evalRes.json();
+      // Server returns { success: true, evaluation }
+      const evaluation = json && json.evaluation ? json.evaluation : json;
+
       const newResponses = [...responses, { ...responseData, evaluation }];
       setResponses(newResponses);
 
@@ -173,12 +174,33 @@ const SpeakingModule: React.FC<SpeakingModuleProps> = ({ onComplete }) => {
       return sum / responses.length;
     };
 
+    // Aggregate evaluations across all responses to produce a top-level speaking evaluation
+    const evals = allResponses.map(r => r.evaluation).filter(Boolean);
+    const aggregateMetric = (key: string, fallback = 5.0) => {
+      const vals = evals.map((e: any) => (typeof e[key] === 'number' ? e[key] : fallback));
+      if (vals.length === 0) return fallback;
+      return vals.reduce((a: number, b: number) => a + b, 0) / vals.length;
+    };
+
+    const speakingEvaluation = {
+      overallBand: parseFloat((aggregateMetric('overallBand', 5.0)).toFixed(1)),
+      fluency: parseFloat((aggregateMetric('fluency', 5.0)).toFixed(1)),
+      vocabulary: parseFloat((aggregateMetric('vocabulary', 5.0)).toFixed(1)),
+      grammar: parseFloat((aggregateMetric('grammar', 5.0)).toFixed(1)),
+      pronunciation: parseFloat((aggregateMetric('pronunciation', 5.0)).toFixed(1)),
+      fillerWordsFound: evals.reduce((acc: number, e: any) => acc + (e.fillerWordsFound || 0), 0),
+      wordCount: evals.reduce((acc: number, e: any) => acc + (e.wordCount || 0), 0),
+      sentenceCount: evals.reduce((acc: number, e: any) => acc + (e.sentenceCount || 0), 0),
+      recommendations: evals.flatMap((e: any) => e.recommendations || [])
+    };
+
     onComplete({
       part1Score: avgScore(part1Responses),
       part2Score: avgScore(part2Responses),
       part3Score: avgScore(part3Responses),
       responses: allResponses,
-      timeSpent
+      timeSpent,
+      evaluation: speakingEvaluation
     });
   };
 

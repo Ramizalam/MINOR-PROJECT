@@ -30,6 +30,10 @@ interface WritingModuleProps {
     task1Response: string;
     task2Response: string;
     timeSpent: number;
+    feedback?: {
+      task1: any;
+      task2: any;
+    };
   }) => void;
 }
 
@@ -260,34 +264,78 @@ const WritingModule: React.FC<WritingModuleProps> = ({ onComplete }) => {
       position: 'top-center'
     });
 
-    // Simulate submission delay (for evaluation)
-    setTimeout(() => {
-      const task1Score = evaluateTask1(task1Text);
-      const task2Score = evaluateTask2(task2Text);
-      
-      // Update toast to success
-      toast.update(submittingToast, {
-        render: '✅ Writing test submitted successfully!',
-        type: 'success',
-        isLoading: false,
-        autoClose: 3000
-      });
+    (async () => {
+      try {
+        const task1Score = evaluateTask1(task1Text);
+        const task2Score = evaluateTask2(task2Text);
 
-      // Show scores preview
-      setTimeout(() => {
-        toast.info(`📊 Task 1 Score: ${task1Score.toFixed(1)} | Task 2 Score: ${task2Score.toFixed(1)}`, {
-          autoClose: 5000
+        const baseUrl = import.meta.env?.VITE_API_URL || 'http://localhost:5000';
+
+        // Call backend to get detailed feedback (Gemini) for each task
+        const [res1, res2] = await Promise.all([
+          fetch(`${baseUrl}/api/writing/evaluate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: task1Text, taskType: 'task1' })
+          }).then(r => r.json()).catch(() => null),
+          fetch(`${baseUrl}/api/writing/evaluate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: task2Text, taskType: 'task2' })
+          }).then(r => r.json()).catch(() => null)
+        ]);
+
+        const task1Feedback = res1 && (res1.feedback || res1) ? (res1.feedback || res1) : null;
+        const task2Feedback = res2 && (res2.feedback || res2) ? (res2.feedback || res2) : null;
+
+        // Update toast to success
+        toast.update(submittingToast, {
+          render: '✅ Writing test submitted successfully!',
+          type: 'success',
+          isLoading: false,
+          autoClose: 3000
         });
-      }, 500);
 
-      onComplete({
-        task1Score,
-        task2Score,
-        task1Response: task1Text,
-        task2Response: task2Text,
-        timeSpent
-      });
-    }, 1500);
+        // Show scores preview
+        setTimeout(() => {
+          toast.info(`📊 Task 1 Score: ${task1Score.toFixed(1)} | Task 2 Score: ${task2Score.toFixed(1)}`, {
+            autoClose: 5000
+          });
+        }, 500);
+
+        onComplete({
+          task1Score,
+          task2Score,
+          task1Response: task1Text,
+          task2Response: task2Text,
+          timeSpent,
+          feedback: {
+            task1: task1Feedback,
+            task2: task2Feedback
+          }
+        });
+      } catch (err) {
+        console.error('Error submitting writing evaluation:', err);
+        toast.update(submittingToast, {
+          render: '⚠️ Submission completed but feedback unavailable',
+          type: 'warning',
+          isLoading: false,
+          autoClose: 4000
+        });
+
+        const task1Score = evaluateTask1(task1Text);
+        const task2Score = evaluateTask2(task2Text);
+        onComplete({
+          task1Score,
+          task2Score,
+          task1Response: task1Text,
+          task2Response: task2Text,
+          timeSpent
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    })();
   };
 
   // Time up handler
